@@ -13,8 +13,30 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
 
-  // Get settings from the main church to show branding on login screen
-  const brandingSettings = useMemo(() => StorageService.getSettings('church_main'), []);
+  // Lógica atualizada: Recupera as configurações baseadas na última igreja acessada (Contexto Ativo)
+  const brandingSettings = useMemo(() => {
+    // 1. Tenta recuperar o ID da última igreja ativa do localStorage
+    const lastActiveContext = localStorage.getItem('active_church_context');
+    const allChurches = StorageService.getChurches();
+
+    let targetChurchId = 'church_main';
+
+    if (lastActiveContext) {
+      // Verifica se a igreja do contexto ainda existe
+      const churchExists = allChurches.find(c => c.id === lastActiveContext);
+      if (churchExists) {
+        targetChurchId = lastActiveContext;
+      }
+    } else if (allChurches.length > 0) {
+      // Se não houver contexto, tenta pegar a primeira da lista caso church_main não exista
+      const mainExists = allChurches.find(c => c.id === 'church_main');
+      if (!mainExists) {
+        targetChurchId = allChurches[0].id;
+      }
+    }
+
+    return StorageService.getSettings(targetChurchId);
+  }, []);
 
   const handleLogin = (e: React.FormEvent) => {
     e.preventDefault();
@@ -29,6 +51,10 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
     const user = users.find(u => u.email.toLowerCase() === email.toLowerCase());
 
     if (user && (!user.password || user.password === password)) {
+      // Se o usuário tem uma igreja vinculada, definimos ela como contexto ativo ao logar
+      if (user.churchId) {
+        localStorage.setItem('active_church_context', user.churchId);
+      }
       StorageService.setCurrentUser(user);
       onLogin(user);
     } else {
@@ -45,11 +71,11 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
           {/* Background Image / Placeholder */}
           {brandingSettings.loginBackgroundUrl ? (
             <div 
-              className="absolute inset-0 bg-cover bg-center"
+              className="absolute inset-0 bg-cover bg-center transition-all duration-1000"
               style={{ backgroundImage: `url(${brandingSettings.loginBackgroundUrl})` }}
             />
           ) : (
-            <div className="absolute inset-0 bg-gradient-to-br from-slate-500 to-slate-700" />
+            <div className="absolute inset-0 bg-gradient-to-br from-slate-600 to-slate-800" />
           )}
           
           {/* Dark Overlay for Readability */}
@@ -57,7 +83,7 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
 
           {/* Logo Content */}
           <div className="z-10 bg-white p-1 rounded-full shadow-2xl mb-4 w-28 h-28 flex items-center justify-center border-4 border-white/20 overflow-hidden group">
-            <div className="w-full h-full bg-slate-50 rounded-full flex items-center justify-center p-3">
+            <div className="w-full h-full bg-slate-50 rounded-full flex items-center justify-center p-3 relative overflow-hidden">
                {brandingSettings.logoUrl ? (
                  <img src={brandingSettings.logoUrl} alt="Logo" className="w-full h-full object-contain" />
                ) : (
@@ -67,7 +93,7 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
           </div>
           <div className="z-10 text-center">
             <h1 className="text-white font-black text-2xl tracking-tight shadow-sm">EBD Gestor Pro</h1>
-            <p className="text-white/80 text-[10px] font-black uppercase tracking-[0.2em] mt-1 drop-shadow-md">
+            <p className="text-white/90 text-[11px] font-black uppercase tracking-[0.2em] mt-2 drop-shadow-md px-4 leading-relaxed">
               {brandingSettings.churchName || 'Sua Igreja Aqui'}
             </p>
           </div>
