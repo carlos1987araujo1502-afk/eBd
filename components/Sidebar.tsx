@@ -15,9 +15,15 @@ interface SidebarProps {
   churchName?: string;
   onLogout: () => void;
   isPlus?: boolean;
+  userEmail?: string;
 }
 
-const Sidebar: React.FC<SidebarProps> = ({ currentTab, onNavigate, isOpen, toggleSidebar, isMaster, churchName, onLogout, isPlus }) => {
+const Sidebar: React.FC<SidebarProps> = ({ 
+  currentTab, onNavigate, isOpen, toggleSidebar, 
+  isMaster, churchName, onLogout, isPlus, userEmail 
+}) => {
+  const isSuperAdmin = userEmail?.toLowerCase() === 'admin@ebd.com';
+
   const NavItem = ({ id, label, icon, color = "text-gray-400", badge }: { id: string, label: string, icon: React.ReactNode, color?: string, badge?: string }) => (
     <button
       onClick={() => { onNavigate(id); if (window.innerWidth < 768) toggleSidebar(); }}
@@ -82,7 +88,7 @@ const Sidebar: React.FC<SidebarProps> = ({ currentTab, onNavigate, isOpen, toggl
             </div>
             <NavItem id="settings" label="Configurações" icon={<Settings size={20} className="text-slate-400" />} />
 
-            {isMaster && (
+            {isSuperAdmin && (
               <>
                 <div className="pt-6 pb-2">
                   <p className="px-4 text-[10px] font-black text-red-500 uppercase tracking-[0.2em]">Administração SaaS</p>

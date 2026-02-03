@@ -1,25 +1,25 @@
 
 import React, { useState, useRef, useMemo } from 'react';
 import { 
-  Award, FileBadge, Save, Download, UserCheck, 
+  Award, FileBadge, Save, Download, 
   Camera, Settings as SettingsIcon, X, 
-  Calendar, ChevronDown, Layout, User
+  Calendar, ChevronDown, Layout
 } from 'lucide-react';
 import { StorageService } from '../services/storage';
-import { Student, ChurchSettings, CertificateTemplate } from '../types';
+import { Student, ChurchSettings, CertificateTemplate, ClassRoom } from '../types';
 import { jsPDF } from 'jspdf';
 
 interface CertificatesProps {
   students: Student[];
   churchId: string;
+  settings: ChurchSettings | null;
+  classes: ClassRoom[];
 }
 
-const Certificates: React.FC<CertificatesProps> = ({ students, churchId }) => {
-  const settings = StorageService.getSettings(churchId);
-  const classes = StorageService.getClasses(churchId);
-  
+const Certificates: React.FC<CertificatesProps> = ({ students, churchId, settings, classes }) => {
   const [isPersonalizing, setIsPersonalizing] = useState(false);
-  const [logoUrl, setLogoUrl] = useState(settings.logoUrl || '');
+  // Fix: Use settings from props instead of async storage call.
+  const [logoUrl, setLogoUrl] = useState(settings?.logoUrl || '');
   
   // States for issuance
   const [selectedTrimestre, setSelectedTrimestre] = useState('4º Trimestre');
@@ -27,7 +27,8 @@ const Certificates: React.FC<CertificatesProps> = ({ students, churchId }) => {
   const [selectedClassId, setSelectedClassId] = useState('');
   const [selectedStudentId, setSelectedStudentId] = useState('batch'); // 'batch' for all in class
 
-  const [template, setTemplate] = useState<CertificateTemplate>(settings.certificateTemplate || {
+  // Fix: Use settings from props instead of async storage call.
+  const [template, setTemplate] = useState<CertificateTemplate>(settings?.certificateTemplate || {
     title: 'Certificado',
     participationText: 'CERTIFICAMOS SUA BRILHANTE PARTICIPAÇÃO',
     mainTitle: 'ESCOLA BÍBLICA DOMINICAL',
@@ -51,8 +52,11 @@ const Certificates: React.FC<CertificatesProps> = ({ students, churchId }) => {
     }
   };
 
-  const handleSaveSettings = () => {
-    StorageService.saveSettings({ ...settings, logoUrl, certificateTemplate: template });
+  const handleSaveSettings = async () => {
+    // Fix: Properly spread settings from prop and handle potential null.
+    if (!settings) return;
+    const updatedSettings: ChurchSettings = { ...settings, logoUrl, certificateTemplate: template };
+    await StorageService.saveSettings(updatedSettings);
     alert('Modelo de certificado salvo com sucesso!');
     setIsPersonalizing(false);
   };
@@ -61,6 +65,7 @@ const Certificates: React.FC<CertificatesProps> = ({ students, churchId }) => {
     const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
     const width = doc.internal.pageSize.getWidth();
     const height = doc.internal.pageSize.getHeight();
+    // Fix: Use classes from props instead of async storage call.
     const studentClass = classes.find(c => c.id === student.classId)?.name || 'N/A';
 
     // Decorative Borders
@@ -155,7 +160,7 @@ const Certificates: React.FC<CertificatesProps> = ({ students, churchId }) => {
     <div className="max-w-xl mx-auto space-y-6 pb-20 animate-fade-in">
       <div className="flex items-center gap-4">
         <div className="w-12 h-12 bg-amber-100 text-amber-600 rounded-2xl flex items-center justify-center shadow-sm">
-          <FileBadge size={28} />
+          <Award size={28} />
         </div>
         <div>
           <h2 className="text-2xl font-black text-slate-800 tracking-tight">Emissão de Certificados</h2>

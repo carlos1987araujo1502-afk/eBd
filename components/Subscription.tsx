@@ -1,5 +1,5 @@
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Gem, CheckCircle2, CreditCard, Key, ArrowRight, ShieldCheck, Zap, CalendarDays, TicketPercent, Users2 } from 'lucide-react';
 import { StorageService } from '../services/storage';
 
@@ -12,18 +12,25 @@ interface SubscriptionProps {
 const Subscription: React.FC<SubscriptionProps> = ({ churchId, subscriptionStatus, onUpdate }) => {
   const [key, setKey] = useState('');
   const [isActivating, setIsActivating] = useState(false);
+  const [remainingSpots, setRemainingSpots] = useState<number>(30);
   const isPlus = subscriptionStatus === 'active';
 
-  // Obtém o número real de vagas restantes do storage
-  const remainingSpots = useMemo(() => StorageService.getRemainingPromoSpots(), [subscriptionStatus]);
+  useEffect(() => {
+    // Fix: Fetch remaining spots asynchronously in useEffect instead of synchronous useMemo.
+    const loadSpots = async () => {
+      const spots = await StorageService.getRemainingPromoSpots();
+      setRemainingSpots(spots);
+    };
+    loadSpots();
+  }, []);
 
-  const handleActivate = () => {
+  const handleActivate = async () => {
     if (!key.trim()) return;
     setIsActivating(true);
     
     // Simulate some network delay for better UX
-    setTimeout(() => {
-      const success = StorageService.useAccessKey(key, churchId);
+    try {
+      const success = await StorageService.useAccessKey(key, churchId);
       if (success) {
         alert('Glória a Deus! Sua Versão PLUS foi ativada com sucesso.');
         setKey('');
@@ -31,8 +38,11 @@ const Subscription: React.FC<SubscriptionProps> = ({ churchId, subscriptionStatu
       } else {
         alert('Chave inválida ou já utilizada. Por favor, verifique os dados.');
       }
+    } catch (e) {
+        alert('Ocorreu um erro ao validar a chave.');
+    } finally {
       setIsActivating(false);
-    }, 800);
+    }
   };
 
   return (
@@ -60,7 +70,7 @@ const Subscription: React.FC<SubscriptionProps> = ({ churchId, subscriptionStatu
             <p className="text-sm font-bold opacity-90">Válido apenas para os <span className="underline decoration-white underline-offset-4">30 primeiros usuários</span> até 28/02/2026.</p>
           </div>
         </div>
-        <div className={`flex items-center gap-2 px-4 py-2 rounded-xl border border-white/20 ${remainingSpots <= 5 ? 'bg-white text-red-600 animate-pulse' : 'bg-white/10'}`}>
+        <div className={`flex items-center gap-2 px-4 py-2 rounded-xl border border-white/20 ${remainingSpots <= 5 && remainingSpots > 0 ? 'bg-white text-red-600 animate-pulse' : 'bg-white/10'}`}>
           <Users2 size={18} />
           <span className="text-xs font-black uppercase tracking-widest">
             {remainingSpots > 0 ? `Restam ${remainingSpots} Vagas` : 'Promoção Encerrada'}

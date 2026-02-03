@@ -1,3 +1,4 @@
+
 import React, { useState, useMemo } from 'react';
 import { 
   Users, Calendar, DollarSign, TrendingUp, BookOpen, 
@@ -9,6 +10,9 @@ import {
   LineChart, Line, Cell 
 } from 'recharts';
 
+// Define the PeriodType used for dashboard filtering
+type PeriodType = 'Dia' | 'Mês' | 'Trimestre' | 'Ano';
+
 interface DashboardProps {
   students: Student[];
   attendance: AttendanceRecord[];
@@ -16,9 +20,8 @@ interface DashboardProps {
   trialDays?: number;
   isTrial?: boolean;
   role?: UserRole;
+  userName?: string;
 }
-
-type PeriodType = 'Dia' | 'Mês' | 'Trimestre' | 'Ano';
 
 const StatCard: React.FC<{ 
   title: string; 
@@ -27,7 +30,7 @@ const StatCard: React.FC<{
   icon: React.ReactNode; 
   color: string; 
 }> = ({ title, value, subtitle, icon, color }) => (
-  <div className="bg-white p-6 rounded-[2rem] shadow-sm border border-slate-100 flex items-center gap-6 transition-all hover:shadow-md">
+  <div className="bg-white p-6 rounded-[2rem] shadow-sm border border-slate-100 flex items-center gap-6 transition-all hover:shadow-md h-full">
     <div className={`w-16 h-16 rounded-full ${color} flex items-center justify-center shrink-0 shadow-inner`}>
       {icon}
     </div>
@@ -39,7 +42,7 @@ const StatCard: React.FC<{
   </div>
 );
 
-const Dashboard: React.FC<DashboardProps> = ({ students, attendance, classes, trialDays, isTrial, role }) => {
+const Dashboard: React.FC<DashboardProps> = ({ students, attendance, classes, trialDays, isTrial, role, userName }) => {
   const [activePeriod, setActivePeriod] = useState<PeriodType>('Mês');
   const [currentDate, setCurrentDate] = useState(new Date());
 
@@ -144,16 +147,22 @@ const Dashboard: React.FC<DashboardProps> = ({ students, attendance, classes, tr
   }, [activePeriod, currentDate, attendance, students, classes]);
 
   return (
-    <div className="space-y-6 animate-fade-in max-w-2xl mx-auto pb-20">
+    <div className="space-y-6 animate-fade-in w-full mx-auto pb-20 px-2 lg:px-0">
       
-      {/* Period Filter UI - Matching Screenshot */}
-      <div className="bg-white p-6 rounded-[2.5rem] shadow-sm border border-slate-50 space-y-4">
-        <div className="flex bg-slate-50 p-1 rounded-xl border border-slate-100">
+      {/* Welcome Heading */}
+      <div className="mb-10">
+        <h1 className="text-4xl font-black text-slate-800 tracking-tighter">Painel Geral</h1>
+        <p className="text-xl font-bold text-slate-500 mt-1">Olá, {userName?.split(' ')[0] || 'Usuário'} 👋</p>
+      </div>
+
+      {/* Period Filter UI - Expands horizontally on Desktop */}
+      <div className="bg-white p-6 rounded-[2.5rem] shadow-sm border border-slate-50 flex flex-col md:flex-row items-center justify-between gap-6">
+        <div className="flex bg-slate-50 p-1 rounded-xl border border-slate-100 w-full md:w-auto md:min-w-[400px]">
           {(['Dia', 'Mês', 'Trimestre', 'Ano'] as PeriodType[]).map(p => (
             <button
               key={p}
               onClick={() => setActivePeriod(p)}
-              className={`flex-1 py-2 text-xs font-black uppercase tracking-tight rounded-lg transition-all ${
+              className={`flex-1 py-2.5 text-[10px] lg:text-xs font-black uppercase tracking-tight rounded-lg transition-all ${
                 activePeriod === p ? 'bg-blue-600 text-white shadow-md' : 'text-slate-400 hover:text-slate-600'
               }`}
             >
@@ -162,30 +171,30 @@ const Dashboard: React.FC<DashboardProps> = ({ students, attendance, classes, tr
           ))}
         </div>
 
-        <div className="flex items-center justify-center gap-4">
+        <div className="flex items-center justify-center gap-4 w-full md:w-auto">
           <button 
             onClick={handlePrev}
             className="p-2 text-slate-400 hover:text-slate-800 transition-colors"
           >
-            <ChevronLeft size={24} strokeWidth={3} />
+            <ChevronLeft size={28} strokeWidth={3} />
           </button>
           
-          <div className="bg-white border border-slate-200 rounded-2xl px-6 py-3 flex items-center gap-3 shadow-sm min-w-[200px] justify-center">
+          <div className="bg-white border border-slate-200 rounded-2xl px-8 py-3.5 flex items-center gap-3 shadow-sm min-w-[240px] justify-center">
             <Calendar className="text-blue-500" size={20} />
-            <span className="text-sm font-black text-slate-700">{periodLabel}</span>
+            <span className="text-sm lg:text-base font-black text-slate-700">{periodLabel}</span>
           </div>
 
           <button 
             onClick={handleNext}
             className="p-2 text-slate-400 hover:text-slate-800 transition-colors"
           >
-            <ChevronRight size={24} strokeWidth={3} />
+            <ChevronRight size={28} strokeWidth={3} />
           </button>
         </div>
       </div>
 
-      {/* KPI Cards - Matching Screenshot Styles */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      {/* KPI Cards - Grid 4 cols on Desktop */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard 
           title="Total Alunos (Ativos)" 
           value={dashboardData.totalStudents} 
@@ -219,15 +228,15 @@ const Dashboard: React.FC<DashboardProps> = ({ students, attendance, classes, tr
         />
       </div>
 
-      {/* Charts Section */}
-      <div className="grid grid-cols-1 gap-6">
+      {/* Charts Section - Side by side on large screens */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Bar Chart: Frequency by Class */}
         <div className="bg-white p-6 rounded-[2.5rem] shadow-sm border border-slate-100 space-y-4">
           <div className="flex items-center gap-2 mb-2">
             <BarChart3 className="text-blue-600" size={20} />
             <h3 className="text-xs font-black text-slate-800 uppercase tracking-widest">Frequência por Classe (%)</h3>
           </div>
-          <div className="h-64 w-full">
+          <div className="h-80 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={dashboardData.barData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
@@ -263,7 +272,7 @@ const Dashboard: React.FC<DashboardProps> = ({ students, attendance, classes, tr
             <LineChartIcon className="text-orange-600" size={20} />
             <h3 className="text-xs font-black text-slate-800 uppercase tracking-widest">Evolução das Frequências</h3>
           </div>
-          <div className="h-64 w-full">
+          <div className="h-80 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={dashboardData.lineData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />

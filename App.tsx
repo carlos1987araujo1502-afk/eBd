@@ -13,15 +13,15 @@ import Settings from './components/Settings';
 import Login from './components/Login';
 import Subscription from './components/Subscription';
 import { StorageService } from './services/storage';
-import { Menu, ShieldAlert, XCircle, Ban, Zap, X, Sparkles, ArrowRight, PlayCircle } from 'lucide-react';
-import { Student, ClassRoom, AttendanceRecord, AppUser, Church, Teacher } from './types';
+import { SUPABASE_CONFIGURED } from './services/supabase';
+import { Menu, ShieldAlert, Zap, X, Sparkles, ArrowRight, PlayCircle, AlertTriangle } from 'lucide-react';
+import { Student, ClassRoom, AttendanceRecord, AppUser, Church, Teacher, ChurchSettings } from './types';
 
 function App() {
   const [currentTab, setCurrentTab] = useState('dashboard');
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [user, setUser] = useState<AppUser | null>(null);
   const [currentChurch, setCurrentChurch] = useState<Church | null>(null);
-  const [activationKey, setActivationKey] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [showWelcome, setShowWelcome] = useState(false);
   
@@ -29,34 +29,57 @@ function App() {
   const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [classes, setClasses] = useState<ClassRoom[]>([]);
   const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
+  const [settings, setSettings] = useState<ChurchSettings | null>(null);
+  const [allUsers, setAllUsers] = useState<AppUser[]>([]);
 
-  const refreshData = () => {
-    const sessionUser = StorageService.getCurrentUser();
-    setUser(sessionUser);
-    
-    if (sessionUser) {
-      const churches = StorageService.getChurches();
-      const churchId = sessionUser.role === 'master_admin' 
-        ? (localStorage.getItem('active_church_context') || churches[0]?.id)
-        : sessionUser.churchId;
+  const refreshData = async () => {
+    if (!SUPABASE_CONFIGURED) {
+      setIsLoading(false);
+      return;
+    }
+
+    setIsLoading(true);
+    try {
+      const sessionUser = StorageService.getCurrentUser();
+      setUser(sessionUser);
       
-      const church = churches.find(c => c.id === churchId);
-      setCurrentChurch(church || null);
+      if (sessionUser) {
+        const churches = await StorageService.getChurches();
+        const churchId = sessionUser.role === 'master_admin' 
+          ? (localStorage.getItem('active_church_context') || churches[0]?.id)
+          : sessionUser.churchId;
+        
+        const church = churches.find(c => c.id === churchId);
+        setCurrentChurch(church || null);
 
-      if (church) {
-        setStudents(StorageService.getStudents(church.id));
-        setTeachers(StorageService.getTeachers(church.id));
-        setClasses(StorageService.getClasses(church.id));
-        setAttendance(StorageService.getAttendance(church.id));
+        if (church) {
+          const [studentsData, teachersData, classesData, attendanceData, settingsData, usersData] = await Promise.all([
+            StorageService.getStudents(church.id),
+            StorageService.getTeachers(church.id),
+            StorageService.getClasses(church.id),
+            StorageService.getAttendance(church.id),
+            StorageService.getSettings(church.id),
+            StorageService.getAllUsers()
+          ]);
 
-        // Lógica de Primeiro Acesso
-        const hasSeenWelcome = localStorage.getItem(`ebd_welcome_${sessionUser.id}`);
-        if (!hasSeenWelcome) {
-          setShowWelcome(true);
+          setStudents(studentsData);
+          setTeachers(teachersData);
+          setClasses(classesData);
+          setAttendance(attendanceData);
+          setSettings(settingsData);
+          setAllUsers(usersData);
+
+          const hasSeenWelcome = localStorage.getItem(`ebd_welcome_${sessionUser.id}`);
+          if (!hasSeenWelcome) {
+            setShowWelcome(true);
+          }
         }
       }
+    } catch (e) {
+      console.error("Erro ao carregar dados", e);
+    } finally {
+      setIsLoading(false);
     }
-    setIsLoading(false);
   };
 
   useEffect(() => {
@@ -87,16 +110,6 @@ function App() {
     refreshData();
   };
 
-  const handleActivate = () => {
-    if (currentChurch && StorageService.useAccessKey(activationKey, currentChurch.id)) {
-      setActivationKey('');
-      refreshData();
-      alert('Glória a Deus! Sua assinatura Premium foi ativada com sucesso.');
-    } else {
-      alert('Chave inválida. Certifique-se de que a chave está correta e ainda não foi utilizada.');
-    }
-  };
-
   const getTrialStatus = () => {
     if (!currentChurch || currentChurch.subscriptionStatus === 'active') return { expired: false, daysLeft: 7 };
     const created = new Date(currentChurch.createdAt).getTime();
@@ -109,7 +122,27 @@ function App() {
     return (
       <div className="h-screen bg-slate-50 flex flex-col items-center justify-center font-black text-slate-400 gap-4">
         <div className="w-12 h-12 border-4 border-slate-200 border-t-blue-600 rounded-full animate-spin"></div>
-        <p className="uppercase tracking-[0.2em] text-[10px]">Iniciando EBD Gestor Pro...</p>
+        <p className="uppercase tracking-[0.2em] text-[10px]">Carregando dados...</p>
+      </div>
+    );
+  }
+
+  // Fallback se o Supabase não estiver configurado
+  if (!SUPABASE_CONFIGURED) {
+    return (
+      <div className="h-screen bg-slate-100 flex flex-col items-center justify-center p-8 text-center">
+        <div className="bg-white p-12 rounded-[3rem] shadow-2xl max-w-md space-y-6 border border-rose-100">
+           <div className="w-20 h-20 bg-rose-50 text-rose-500 rounded-3xl flex items-center justify-center mx-auto">
+             <AlertTriangle size={48} />
+           </div>
+           <h2 className="text-2xl font-black text-slate-800 uppercase tracking-tighter">Configuração Necessária</h2>
+           <p className="text-slate-500 font-medium">As chaves do Supabase (URL e Anon Key) não foram detectadas no ambiente.</p>
+           <div className="bg-slate-50 p-4 rounded-2xl text-left text-xs font-mono text-slate-400 border border-slate-200">
+             process.env.SUPABASE_URL<br/>
+             process.env.SUPABASE_ANON_KEY
+           </div>
+           <p className="text-[10px] font-bold text-slate-400 uppercase">Por favor, configure as variáveis de ambiente para prosseguir.</p>
+        </div>
       </div>
     );
   }
@@ -118,91 +151,34 @@ function App() {
     return <Login onLogin={handleLogin} />;
   }
 
-  if (user.role !== 'master_admin' && currentChurch && currentChurch.isActive === false) {
-    return (
-      <div className="h-screen bg-slate-100 flex items-center justify-center p-6">
-        <div className="bg-white p-10 rounded-[2.5rem] shadow-2xl max-w-lg w-full text-center border border-slate-200">
-          <div className="w-20 h-20 bg-amber-100 text-amber-600 rounded-2xl flex items-center justify-center mx-auto mb-8 shadow-inner">
-            <Ban size={40} />
-          </div>
-          <h2 className="text-3xl font-black text-slate-800 mb-4 tracking-tight">Acesso Suspenso</h2>
-          <p className="text-slate-600 mb-8 leading-relaxed font-medium">
-            O acesso para esta igreja foi temporariamente suspenso pelo administrador do sistema.
-            Por favor, entre em contato com o suporte para regularizar sua situação.
-          </p>
-          <button onClick={handleLogout} className="w-full bg-slate-900 hover:bg-black text-white font-black py-4 rounded-2xl transition-all shadow-xl active:scale-95 uppercase tracking-tighter">Sair do Sistema</button>
-        </div>
-      </div>
-    );
-  }
-
   const trial = getTrialStatus();
-
-  if (user.role !== 'master_admin' && trial.expired && currentChurch?.subscriptionStatus !== 'active') {
-    return (
-      <div className="h-screen bg-slate-100 flex items-center justify-center p-6">
-        <div className="bg-white p-10 rounded-[2.5rem] shadow-2xl max-w-lg w-full text-center border border-slate-200">
-          <div className="w-20 h-20 bg-red-100 text-red-600 rounded-2xl flex items-center justify-center mx-auto mb-8 shadow-inner">
-            <XCircle size={40} />
-          </div>
-          <h2 className="text-3xl font-black text-slate-800 mb-4 tracking-tight">Acesso Bloqueado</h2>
-          <p className="text-slate-600 mb-8 leading-relaxed font-medium">
-            A paz do Senhor. O período de avaliação de <b>7 dias</b> expirou. 
-            Insira sua chave de acesso para continuar gerenciando os dados da sua EBD com excelência.
-          </p>
-          <div className="space-y-4">
-            <input 
-              type="text"
-              placeholder="Cole aqui sua chave de ativação"
-              value={activationKey}
-              onChange={(e) => setActivationKey(e.target.value.toUpperCase().trim())}
-              className="w-full px-6 py-4 bg-white border-2 border-slate-200 rounded-2xl focus:border-blue-500 outline-none text-center font-mono tracking-widest font-black text-black shadow-inner"
-            />
-            <button 
-              onClick={handleActivate}
-              className="w-full bg-slate-900 hover:bg-black text-white font-black py-4 rounded-2xl transition-all shadow-xl active:scale-95 uppercase tracking-tighter"
-            >
-              Ativar Licença
-            </button>
-            <button 
-              onClick={() => setCurrentTab('subscription')}
-              className="w-full bg-blue-50 text-blue-600 font-black py-4 rounded-2xl transition-all hover:bg-blue-100 uppercase tracking-tighter"
-            >
-              Comprar Nova Chave
-            </button>
-            <button onClick={handleLogout} className="text-xs font-bold text-slate-400 uppercase tracking-widest mt-4 hover:text-slate-600">Sair do Sistema</button>
-          </div>
-        </div>
-      </div>
-    );
-  }
 
   const renderContent = () => {
     if (!currentChurch) return <div className="p-20 text-center font-black text-slate-300">Igreja não encontrada.</div>;
 
     switch (currentTab) {
       case 'dashboard':
-        return <Dashboard students={students} attendance={attendance} classes={classes} trialDays={trial.daysLeft} isTrial={currentChurch.subscriptionStatus === 'trial'} role={user.role} />;
+        return <Dashboard students={students} attendance={attendance} classes={classes} trialDays={trial.daysLeft} isTrial={currentChurch.subscriptionStatus === 'trial'} role={user.role} userName={user.name} />;
       case 'registry':
-        return <Registry students={students} teachers={teachers} classes={classes} onUpdate={refreshData} churchId={currentChurch.id} />;
+        return <Registry students={students} teachers={teachers} classes={classes} allUsers={allUsers} onUpdate={refreshData} churchId={currentChurch.id} />;
       case 'attendance':
-        return <Attendance students={students} classes={classes} onUpdate={refreshData} churchId={currentChurch.id} />;
+        return <Attendance students={students} classes={classes} teachers={teachers} attendance={attendance} onUpdate={refreshData} churchId={currentChurch.id} />;
       case 'reports':
-        return <Reports classes={classes} attendance={attendance} students={students} churchId={currentChurch.id} />;
+        return <Reports classes={classes} attendance={attendance} students={students} settings={settings} teachers={teachers} churchId={currentChurch.id} />;
       case 'community':
         return <Community students={students} churchId={currentChurch.id} />;
       case 'certificates':
-        return <Certificates students={students} churchId={currentChurch.id} />;
+        return <Certificates students={students} churchId={currentChurch.id} settings={settings} classes={classes} />;
       case 'ai-planner':
         return <AILessonPlanner />;
       case 'subscription':
         return <Subscription churchId={currentChurch.id} subscriptionStatus={currentChurch.subscriptionStatus} onUpdate={refreshData} />;
       case 'settings':
-        return <Settings churchId={currentChurch.id} onUpdate={refreshData} />;
+        return <Settings churchId={currentChurch.id} onUpdate={refreshData} user={user} settings={settings} />;
       case 'master':
-        return <MasterAdmin onSwitchChurch={handleSwitchChurch} currentChurchId={currentChurch.id} />;
+        return <MasterAdmin onSwitchChurch={handleSwitchChurch} currentChurchId={currentChurch.id} userEmail={user.email} />;
       default:
-        return <Dashboard students={students} attendance={attendance} classes={classes} role={user.role} />;
+        return <Dashboard students={students} attendance={attendance} classes={classes} role={user.role} userName={user.name} />;
     }
   };
 
@@ -217,6 +193,7 @@ function App() {
         churchName={currentChurch?.name}
         onLogout={handleLogout}
         isPlus={currentChurch?.subscriptionStatus === 'active'}
+        userEmail={user.email}
       />
 
       <div className="flex-1 flex flex-col overflow-hidden">
@@ -250,13 +227,12 @@ function App() {
         </header>
 
         <main className="flex-1 overflow-auto p-4 md:p-8">
-          <div className="max-w-7xl mx-auto">
+          <div className="max-w-[1600px] mx-auto">
             {renderContent()}
           </div>
         </main>
       </div>
 
-      {/* MODAL DE BOAS-VINDAS (PRIMEIRO ACESSO) */}
       {showWelcome && (
         <div className="fixed inset-0 z-[200] flex items-center justify-center p-6 bg-slate-900/90 backdrop-blur-md animate-fade-in">
           <div className="bg-white w-full max-w-lg rounded-[3rem] shadow-2xl overflow-hidden relative border border-white/20">
@@ -268,24 +244,12 @@ function App() {
             </button>
 
             <div className="p-10 text-center space-y-8">
-              {/* EBD Introduction Video Container */}
               <div className="relative mx-auto w-full aspect-square max-w-[280px]">
                 <div className="absolute inset-0 bg-blue-600 rounded-[3rem] rotate-3 shadow-2xl shadow-blue-500/40"></div>
                 <div className="absolute inset-0 bg-white rounded-[3rem] -rotate-2 border-8 border-slate-50 overflow-hidden flex flex-col items-center justify-center">
-                  <video 
-                    className="w-full h-full object-cover"
-                    autoPlay 
-                    muted 
-                    loop 
-                    playsInline
-                    poster="https://api.iconify.design/fluent-emoji-flat:open-book.svg"
-                  >
-                    <source src="https://generativelanguage.googleapis.com/v1beta/files/e0lyq9onmgy9" type="video/mp4" />
-                    Seu navegador não suporta vídeos.
-                  </video>
+                  <PlayCircle size={64} className="text-blue-600 animate-pulse" />
                   <div className="absolute bottom-0 inset-x-0 bg-gradient-to-t from-black/60 to-transparent p-4 flex items-center justify-between text-white">
                     <span className="text-lg font-black tracking-tighter">EBD</span>
-                    <PlayCircle size={20} className="animate-pulse" />
                   </div>
                 </div>
               </div>
@@ -298,20 +262,6 @@ function App() {
                   A Paz do Senhor, <br/>
                   <span className="text-blue-600">{user?.name.split(' ')[0]}!</span>
                 </h2>
-                <p className="text-slate-500 font-medium leading-relaxed max-w-sm mx-auto">
-                  Estamos muito felizes em ter você aqui. O <b>EBD Gestor PRO</b> foi criado para levar excelência e organização à sua Escola Bíblica.
-                </p>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4 text-left">
-                <div className="bg-slate-50 p-4 rounded-2xl border border-slate-100">
-                  <p className="text-[10px] font-black text-blue-600 uppercase mb-1">Inovação</p>
-                  <p className="text-xs font-bold text-slate-700 leading-tight">Use Inteligência Artificial para seus esboços.</p>
-                </div>
-                <div className="bg-slate-50 p-4 rounded-2xl border border-slate-100">
-                  <p className="text-[10px] font-black text-orange-600 uppercase mb-1">Precisão</p>
-                  <p className="text-xs font-bold text-slate-700 leading-tight">Relatórios e Rankings automáticos em PDF.</p>
-                </div>
               </div>
 
               <button 
@@ -321,10 +271,6 @@ function App() {
                 Começar Minha Gestão
                 <ArrowRight size={20} className="group-hover:translate-x-1 transition-transform" />
               </button>
-              
-              <p className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">
-                © {new Date().getFullYear()} EBD Gestor Pro - Carlos Alves de Araujo
-              </p>
             </div>
           </div>
         </div>
