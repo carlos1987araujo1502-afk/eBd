@@ -1,5 +1,4 @@
 
-// Fix: Use correct Gemini model and response property access. Follow Coding Guidelines.
 import { GoogleGenAI } from "@google/genai";
 
 export const generateLessonPlan = async (topic: string, ageGroup: string, context?: string): Promise<string> => {
@@ -7,7 +6,6 @@ export const generateLessonPlan = async (topic: string, ageGroup: string, contex
     return "Erro: Chave de API não configurada (API_KEY).";
   }
 
-  // Create a new GoogleGenAI instance right before making an API call to ensure it always uses the most up-to-date API key.
   const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
 
   try {
@@ -29,7 +27,6 @@ export const generateLessonPlan = async (topic: string, ageGroup: string, contex
       Mantenha a linguagem encorajadora e adequada à faixa etária.
     `;
 
-    // Use gemini-3-flash-preview for text tasks.
     const response = await ai.models.generateContent({
       model: 'gemini-3-flash-preview',
       contents: prompt,
@@ -38,10 +35,39 @@ export const generateLessonPlan = async (topic: string, ageGroup: string, contex
       },
     });
 
-    // Directly access the .text property of GenerateContentResponse.
     return response.text || "Não foi possível gerar o conteúdo.";
   } catch (error) {
     console.error("Erro ao chamar Gemini API:", error);
-    return "Ocorreu um erro ao tentar gerar a aula. Verifique sua conexão ou tente novamente.";
+    return "Ocorreu um erro ao tentar gerar a aula.";
+  }
+};
+
+export const generateVisualAid = async (topic: string, ageGroup: string): Promise<string | null> => {
+  if (!process.env.API_KEY) return null;
+  
+  const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+  
+  try {
+    const prompt = `Uma ilustração bíblica, didática e inspiradora sobre o tema: "${topic}", adequada para o público "${ageGroup}". Estilo artístico limpo, cores vivas, ambiente acolhedor. Sem textos escritos na imagem.`;
+    
+    const response = await ai.models.generateContent({
+      model: 'gemini-2.5-flash-image',
+      contents: { parts: [{ text: prompt }] },
+      config: {
+        imageConfig: {
+          aspectRatio: "16:9"
+        }
+      }
+    });
+
+    for (const part of response.candidates[0].content.parts) {
+      if (part.inlineData) {
+        return `data:${part.inlineData.mimeType};base64,${part.inlineData.data}`;
+      }
+    }
+    return null;
+  } catch (error) {
+    console.error("Erro ao gerar imagem:", error);
+    return null;
   }
 };

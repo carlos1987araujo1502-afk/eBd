@@ -1,10 +1,10 @@
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { StorageService } from '../services/storage';
 import { Church, AccessKey, AppUser } from '../types';
 import { 
   Building2, Key, Plus, ShieldCheck, 
-  Search, Hash, User,
+  Search, Hash, User, Loader2,
   CheckCircle2, Clock, Trash2, Power, Edit2,
   Users, Lock, Mail, X, ChevronDown
 } from 'lucide-react';
@@ -21,10 +21,11 @@ const MasterAdmin: React.FC<MasterAdminProps> = ({ onSwitchChurch, currentChurch
   const isSuperAdmin = userEmail.toLowerCase() === 'admin@ebd.com';
   
   const [activeTab, setActiveTab] = useState<MasterTab>('churches');
-  const [churches, setChurches] = useState<Church[]>(StorageService.getChurches());
-  const [keys, setKeys] = useState<AccessKey[]>(StorageService.getAccessKeys());
-  const [users, setUsers] = useState<AppUser[]>(StorageService.getAllUsers());
-  const [newChurchName, setNewChurchName] = useState('');
+  const [churches, setChurches] = useState<Church[]>([]);
+  const [keys, setKeys] = useState<AccessKey[]>([]);
+  const [users, setUsers] = useState<AppUser[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  
   const [searchTerm, setSearchTerm] = useState('');
   const [showUserModal, setShowUserModal] = useState(false);
   const [showChurchModal, setShowChurchModal] = useState(false);
@@ -38,13 +39,29 @@ const MasterAdmin: React.FC<MasterAdminProps> = ({ onSwitchChurch, currentChurch
     name: ''
   });
 
-  const refresh = () => {
-    setChurches(StorageService.getChurches());
-    setKeys(StorageService.getAccessKeys());
-    setUsers(StorageService.getAllUsers());
+  const loadData = async () => {
+    setIsLoading(true);
+    try {
+      const [churchesData, keysData, usersData] = await Promise.all([
+        StorageService.getChurches(),
+        StorageService.getAccessKeys(),
+        StorageService.getAllUsers()
+      ]);
+      setChurches(churchesData);
+      setKeys(keysData);
+      setUsers(usersData);
+    } catch (error) {
+      console.error("Erro ao carregar dados master:", error);
+    } finally {
+      setIsLoading(false);
+    }
   };
 
-  const handleCreateUser = () => {
+  useEffect(() => {
+    loadData();
+  }, []);
+
+  const handleCreateUser = async () => {
     if (!userFormData.name || !userFormData.email || !userFormData.password) {
       alert("Preencha todos os campos obrigatórios.");
       return;
@@ -67,18 +84,18 @@ const MasterAdmin: React.FC<MasterAdminProps> = ({ onSwitchChurch, currentChurch
       churchId: finalChurchId
     };
 
-    StorageService.saveUser(newUser);
+    await StorageService.saveUser(newUser);
     setShowUserModal(false);
     setUserFormData({ role: 'church_admin', churchId: '' });
-    refresh();
+    await loadData();
     alert(userFormData.id ? "Usuário atualizado!" : "Usuário cadastrado!");
   };
 
-  const handleDeleteUser = (id: string) => {
+  const handleDeleteUser = async (id: string) => {
     if (id === 'admin_master') return alert("O administrador principal não pode ser excluído.");
     if (!window.confirm("Confirmar exclusão permanente deste usuário?")) return;
-    StorageService.deleteUser(id);
-    refresh();
+    await StorageService.deleteUser(id);
+    await loadData();
   };
 
   const handleEditUser = (user: AppUser) => {
@@ -86,7 +103,7 @@ const MasterAdmin: React.FC<MasterAdminProps> = ({ onSwitchChurch, currentChurch
     setShowUserModal(true);
   };
 
-  const handleSaveChurch = () => {
+  const handleSaveChurch = async () => {
     if (!churchFormData.name?.trim()) return;
     const churchId = churchFormData.id || 'church_' + Math.random().toString(36).substr(2, 9);
     
@@ -100,10 +117,10 @@ const MasterAdmin: React.FC<MasterAdminProps> = ({ onSwitchChurch, currentChurch
       isActive: churchFormData.isActive !== undefined ? churchFormData.isActive : true
     };
 
-    StorageService.saveChurch(church);
+    await StorageService.saveChurch(church);
     
     if (!churchFormData.id) {
-      StorageService.saveSettings({
+      await StorageService.saveSettings({
         churchId, churchName: church.name, address: '', absenceThreshold: 4,
         leadership: { pastorPresidente: '', dirigentes: '', superintendentes: '', secretarios: '', tesoureiro: '' }
       });
@@ -111,7 +128,7 @@ const MasterAdmin: React.FC<MasterAdminProps> = ({ onSwitchChurch, currentChurch
 
     setChurchFormData({ name: '' });
     setShowChurchModal(false);
-    refresh();
+    await loadData();
   };
 
   const handleEditChurch = (church: Church) => {
@@ -119,7 +136,7 @@ const MasterAdmin: React.FC<MasterAdminProps> = ({ onSwitchChurch, currentChurch
     setShowChurchModal(true);
   };
 
-  const generateKey = () => {
+  const generateKey = async () => {
     if (!isSuperAdmin) return;
     const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
     const numbers = '23456789';
@@ -132,27 +149,36 @@ const MasterAdmin: React.FC<MasterAdminProps> = ({ onSwitchChurch, currentChurch
       }
     }
     const newKey: AccessKey = { key, generatedAt: new Date().toISOString() };
-    StorageService.saveAccessKey(newKey);
-    refresh();
+    await StorageService.saveAccessKey(newKey);
+    await loadData();
   };
 
-  const deleteChurch = (id: string) => {
+  const deleteChurch = async (id: string) => {
     if (id === 'church_main') return alert("A igreja principal não pode ser excluída.");
     if (!isSuperAdmin) return alert("Apenas o Administrador Geral pode excluir igrejas.");
     if (!window.confirm("ATENÇÃO: Isso excluirá a igreja e todos os seus dados. Continuar?")) return;
-    StorageService.deleteChurch(id);
-    refresh();
+    await StorageService.deleteChurch(id);
+    await loadData();
   };
 
-  const toggleChurchActive = (church: Church) => {
+  const toggleChurchActive = async (church: Church) => {
     const newState = church.isActive === undefined ? false : !church.isActive;
     const updatedChurch = { ...church, isActive: newState };
-    StorageService.saveChurch(updatedChurch);
-    refresh();
+    await StorageService.saveChurch(updatedChurch);
+    await loadData();
   };
 
   const filteredChurches = churches.filter(c => c.name.toLowerCase().includes(searchTerm.toLowerCase()));
   const filteredUsers = users.filter(u => u.name.toLowerCase().includes(searchTerm.toLowerCase()) || u.email.toLowerCase().includes(searchTerm.toLowerCase()));
+
+  if (isLoading) {
+    return (
+      <div className="py-20 flex flex-col items-center justify-center text-slate-400 gap-4">
+        <Loader2 className="animate-spin" size={48} />
+        <p className="font-black uppercase tracking-widest text-[10px]">Carregando Painel Global...</p>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-8 animate-fade-in pb-12">
@@ -214,6 +240,12 @@ const MasterAdmin: React.FC<MasterAdminProps> = ({ onSwitchChurch, currentChurch
                     </div>
                   </div>
                 ))}
+                {filteredChurches.length === 0 && (
+                  <div className="p-20 text-center space-y-4">
+                    <Building2 size={48} className="mx-auto text-slate-200" />
+                    <p className="text-slate-400 font-black uppercase text-[10px] tracking-widest">Nenhuma igreja cadastrada</p>
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -274,7 +306,7 @@ const MasterAdmin: React.FC<MasterAdminProps> = ({ onSwitchChurch, currentChurch
                  <div className="space-y-1.5"><label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">E-mail (Login)</label><input type="email" value={userFormData.email || ''} onChange={e => setUserFormData({...userFormData, email: e.target.value})} placeholder="secretaria@igreja.com.br" className="w-full bg-slate-50 border border-slate-200 rounded-2xl p-4 text-sm font-bold outline-none focus:ring-2 focus:ring-orange-500 shadow-inner"/></div>
                  <div className="space-y-1.5"><label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Senha Provisória</label><input type="text" value={userFormData.password || ''} onChange={e => setUserFormData({...userFormData, password: e.target.value})} placeholder="Defina uma senha provisória" className="w-full bg-slate-50 border border-slate-200 rounded-2xl p-4 text-sm font-bold outline-none focus:ring-2 focus:ring-orange-500 shadow-inner"/></div>
                  <div className="space-y-1.5"><label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Contexto da Igreja</label><div className="relative"><select value={userFormData.churchId || ''} onChange={e => setUserFormData({...userFormData, churchId: e.target.value, role: e.target.value ? 'church_admin' : 'master_admin'})} className="w-full bg-slate-50 border border-slate-200 rounded-2xl p-4 text-sm font-bold outline-none appearance-none pr-10 shadow-inner">{isSuperAdmin && <option value="">Admin Master (Global)</option>}{churches.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select><ChevronDown className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" size={18}/></div></div>
-                 <button onClick={handleCreateUser} className="w-full bg-slate-900 hover:bg-black text-white py-5 rounded-2xl font-black uppercase text-xs tracking-widest shadow-xl active:scale-95 mt-4 transition-all">{userFormData.id ? 'Salvar Alterações' : 'Criar Cadastro de Acesso'}</button>
+                 <button onClick={handleCreateUser} className="w-full bg-slate-900 hover:bg-black text-white py-5 rounded-2xl font-black uppercase text-xs tracking-widest shadow-xl mt-4 transition-all">{userFormData.id ? 'Salvar Alterações' : 'Criar Cadastro de Acesso'}</button>
               </div>
            </div>
         </div>

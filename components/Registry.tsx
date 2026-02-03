@@ -3,8 +3,8 @@ import React, { useState, useMemo, useRef } from 'react';
 import { 
   Plus, Trash2, Edit2, Search, 
   FileDown, FileUp, X, 
-  CheckCircle2, UserMinus, ChevronDown, 
-  Monitor, GraduationCap, Users, ShieldCheck, Mail, Lock
+  Monitor, GraduationCap, Users, ShieldCheck, Mail, Lock,
+  PlusCircle, ArrowRight, Loader2, CheckCircle2
 } from 'lucide-react';
 import { Student, Teacher, ClassRoom, AppUser } from '../types';
 import { StorageService } from '../services/storage';
@@ -19,32 +19,14 @@ interface RegistryProps {
 }
 
 type TabType = 'students' | 'teachers' | 'classes' | 'users';
-type StudentFilter = 'all' | 'low_freq' | 'absent';
 
 const Registry: React.FC<RegistryProps> = ({ students, teachers, classes, allUsers, churchId, onUpdate }) => {
   const [activeTab, setActiveTab] = useState<TabType>('classes');
-  const [studentFilter, setStudentFilter] = useState<StudentFilter>('all');
   const [showModal, setShowModal] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [formData, setFormData] = useState<any>({});
+  const [isImporting, setIsImporting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
-
-  const getRolePriority = (name: string): number => {
-    const n = name.trim().toUpperCase();
-    if (n.startsWith('PR.') || n.startsWith('PR ') || n.startsWith('PR-')) return 1;
-    if (n.startsWith('EV.') || n.startsWith('EV ') || n.startsWith('EV-')) return 2;
-    if (n.startsWith('PB.') || n.startsWith('PB ') || n.startsWith('PB-')) return 3;
-    if (n.startsWith('DC.') || n.startsWith('DC ') || n.startsWith('DC-')) return 4;
-    if (n.startsWith('COOP') || n.startsWith('CP.') || n.startsWith('CP ')) return 5;
-    return 100;
-  };
-
-  const hierarchicalSort = (a: any, b: any) => {
-    const priorityA = getRolePriority(a.name);
-    const priorityB = getRolePriority(b.name);
-    if (priorityA !== priorityB) return priorityA - priorityB;
-    return a.name.localeCompare(b.name);
-  };
 
   const handleOpenModal = (tab: TabType, data?: any) => {
     setActiveTab(tab);
@@ -54,7 +36,7 @@ const Registry: React.FC<RegistryProps> = ({ students, teachers, classes, allUse
       setFormData({ 
         active: true, 
         role: 'user',
-        classId: '', 
+        classId: classes[0]?.id || '', 
         birthDate: '', 
         phone: '', 
         name: '',
@@ -83,14 +65,15 @@ const Registry: React.FC<RegistryProps> = ({ students, teachers, classes, allUse
           email: formData.email || '', classIds: formData.classId ? [formData.classId] : [] 
         });
       } else if (activeTab === 'students') {
-        if (!formData.classId) return alert("Selecione uma classe para o aluno.");
+        if (!formData.classId && classes.length > 0) formData.classId = classes[0].id;
+        if (!formData.classId) return alert("Crie uma classe antes de cadastrar alunos.");
         await StorageService.saveStudent({
           id, churchId, name: formData.name, birthDate: formData.birthDate || '',
           classId: formData.classId, phone: formData.phone || '',
           active: formData.active !== undefined ? formData.active : true
         });
       } else if (activeTab === 'users') {
-        if (!formData.email) return alert("E-mail é obrigatório para usuários.");
+        if (!formData.email) return alert("E-mail é obrigatório.");
         await StorageService.saveUser({
           id, name: formData.name, email: formData.email, password: formData.password,
           role: formData.role || 'user', churchId: churchId
@@ -105,7 +88,7 @@ const Registry: React.FC<RegistryProps> = ({ students, teachers, classes, allUse
 
   const handleDelete = async (id: string) => {
     if (activeTab === 'users' && id === 'admin_master') return alert("O Administrador Master não pode ser excluído.");
-    if (!window.confirm("Confirmar exclusão permanente deste registro?")) return;
+    if (!window.confirm("Confirmar exclusão permanente?")) return;
     
     try {
       if (activeTab === 'students') await StorageService.deleteStudent(id);
@@ -118,23 +101,25 @@ const Registry: React.FC<RegistryProps> = ({ students, teachers, classes, allUse
     }
   };
 
-  const handleDownloadTemplate = () => {
+  const downloadTemplate = () => {
     let headers = "";
     let fileName = "";
+    
     if (activeTab === 'students') {
-      headers = "Nome,Data Nascimento (AAAA-MM-DD),WhatsApp\nJoão da Silva,2010-05-20,11999999999";
-      fileName = "modelo_alunos.csv";
+      headers = "Nome,Data Nascimento (AAAA-MM-DD),Telefone,Nome da Classe\nExemplo Aluno,2015-05-20,11999999999,Classe Primarios";
+      fileName = "modelo_importacao_alunos.csv";
     } else if (activeTab === 'teachers') {
-      headers = "Nome,WhatsApp,Email\nProfessor Exemplo,11988888888,professor@exemplo.com";
-      fileName = "modelo_professores.csv";
+      headers = "Nome,Telefone,Email\nExemplo Professor,11888888888,professor@ebd.com";
+      fileName = "modelo_importacao_professores.csv";
     } else if (activeTab === 'classes') {
-      headers = "Nome,Faixa Etaria,Sala\nClasse Exemplo,7 a 10 anos,Sala 02";
-      fileName = "modelo_classes.csv";
-    } else {
-      return alert("Importação não disponível para esta aba.");
+      headers = "Nome,Faixa Etaria,Sala\nClasse Adolescentes,13 a 17 anos,Sala 04";
+      fileName = "modelo_importacao_classes.csv";
+    } else if (activeTab === 'users') {
+      headers = "Nome,Email,Senha,Cargo\nExemplo Admin,admin@ebd.com,123456,church_admin";
+      fileName = "modelo_importacao_usuarios.csv";
     }
-    const BOM = "\ufeff";
-    const blob = new Blob([BOM + headers], { type: 'text/csv;charset=utf-8;' });
+    
+    const blob = new Blob(["\ufeff" + headers], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.setAttribute("href", url);
@@ -142,299 +127,216 @@ const Registry: React.FC<RegistryProps> = ({ students, teachers, classes, allUse
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-    URL.revokeObjectURL(url);
   };
 
-  const handleImportCSV = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+
     const reader = new FileReader();
     reader.onload = async (event) => {
-      const text = event.target?.result as string;
-      const rows = text.split('\n').filter(row => row.trim() !== '');
-      const dataRows = rows.slice(1);
-      let count = 0;
-      for (const row of dataRows) {
-        const columns = row.split(',').map(c => c.trim());
-        if (columns.length < 1 || !columns[0]) continue;
-        const id = 'import_' + Math.random().toString(36).substr(2, 9);
-        if (activeTab === 'students') {
-          await StorageService.saveStudent({ 
-            id, churchId, name: columns[0], birthDate: columns[1] || '', 
-            classId: '', phone: columns[2] || '', active: true 
-          });
-        } else if (activeTab === 'teachers') {
-          await StorageService.saveTeacher({ 
-            id, churchId, name: columns[0], phone: columns[1] || '', 
-            email: columns[2] || '', classIds: [] 
-          });
-        } else if (activeTab === 'classes') {
-          await StorageService.addClass({ 
-            id, churchId, name: columns[0], ageRange: columns[1] || '', room: columns[2] || '' 
-          });
+      const content = event.target?.result as string;
+      const lines = content.split('\n');
+      const dataLines = lines.slice(1).filter(line => line.trim() !== "");
+      
+      setIsImporting(true);
+      try {
+        for (const line of dataLines) {
+          const columns = line.split(',').map(c => c.trim());
+          const id = 'imp_' + Math.random().toString(36).substr(2, 9);
+
+          if (activeTab === 'classes' && columns[0]) {
+            await StorageService.addClass({ id, churchId, name: columns[0], ageRange: columns[1] || '', room: columns[2] || '' });
+          } else if (activeTab === 'teachers' && columns[0]) {
+            await StorageService.saveTeacher({ id, churchId, name: columns[0], phone: columns[1] || '', email: columns[2] || '', classIds: [] });
+          } else if (activeTab === 'students' && columns[0]) {
+            let classId = classes.find(c => c.name.toLowerCase() === (columns[3] || '').toLowerCase())?.id || classes[0]?.id;
+            if (classId) {
+              await StorageService.saveStudent({ id, churchId, name: columns[0], birthDate: columns[1] || '', classId, phone: columns[2] || '', active: true });
+            }
+          } else if (activeTab === 'users' && columns[0] && columns[1]) {
+            await StorageService.saveUser({ id, name: columns[0], email: columns[1], password: columns[2] || '123456', role: (columns[3] as any) || 'user', churchId });
+          }
         }
-        count++;
+        alert("Importação concluída!");
+        onUpdate();
+      } catch (err) {
+        alert("Erro na importação. Verifique o formato do arquivo.");
+      } finally {
+        setIsImporting(false);
+        if (fileInputRef.current) fileInputRef.current.value = "";
       }
-      alert(`Sucesso! ${count} registros importados.`);
-      onUpdate();
-      if (fileInputRef.current) fileInputRef.current.value = '';
     };
     reader.readAsText(file);
   };
 
-  const filteredItems = useMemo(() => {
-    let list: any[] = [];
-    if (activeTab === 'students') list = students;
-    else if (activeTab === 'teachers') list = teachers;
-    else if (activeTab === 'classes') list = classes;
-    else list = allUsers.filter(u => u.churchId === churchId);
+  const filteredData = useMemo(() => {
+    let baseData: any[] = [];
+    if (activeTab === 'students') baseData = students;
+    else if (activeTab === 'teachers') baseData = teachers;
+    else if (activeTab === 'classes') baseData = classes;
+    else if (activeTab === 'users') baseData = allUsers.filter(u => u.churchId === churchId);
 
-    const filtered = list.filter((item: any) => 
-      item.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (item.email && item.email.toLowerCase().includes(searchTerm.toLowerCase()))
-    );
-
-    if (activeTab === 'students' || activeTab === 'teachers') {
-      return [...filtered].sort(hierarchicalSort);
-    }
-    return [...filtered].sort((a, b) => a.name.localeCompare(b.name));
-  }, [activeTab, students, teachers, classes, allUsers, searchTerm, studentFilter, churchId]);
-
-  const TabButton = ({ id, label, icon: Icon, color }: { id: TabType, label: string, icon: any, color: string }) => {
-    const isActive = activeTab === id;
-    const colorSchemes = {
-      blue: { bg: 'bg-sky-100', activeBg: 'bg-sky-200', text: 'text-sky-800', border: 'border-sky-400' },
-      green: { bg: 'bg-emerald-100', activeBg: 'bg-emerald-200', text: 'text-emerald-800', border: 'border-emerald-400' },
-      yellow: { bg: 'bg-amber-100', activeBg: 'bg-amber-200', text: 'text-amber-800', border: 'border-amber-400' },
-      slate: { bg: 'bg-slate-100', activeBg: 'bg-slate-200', text: 'text-slate-800', border: 'border-slate-400' }
-    };
-    const scheme = colorSchemes[color as keyof typeof colorSchemes];
-
-    return (
-      <button
-        onClick={() => { setActiveTab(id); setSearchTerm(''); }}
-        className={`flex flex-col items-center justify-center gap-3 px-10 py-8 rounded-[2rem] transition-all duration-300 min-w-[180px] border-2 active:scale-95 ${
-          isActive 
-            ? `${scheme.activeBg} ${scheme.border} shadow-xl shadow-black/5 scale-105 z-10` 
-            : `${scheme.bg} border-transparent hover:scale-102 opacity-80 hover:opacity-100`
-        }`}
-      >
-        <div className={`${scheme.text}`}>
-          <Icon size={32} strokeWidth={1.5} />
-        </div>
-        <span className={`text-xs font-black uppercase tracking-widest ${scheme.text}`}>
-          {label}
-        </span>
-      </button>
-    );
-  };
+    return baseData
+      .filter(item => (item.name || '').toLowerCase().includes(searchTerm.toLowerCase()))
+      .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+  }, [activeTab, students, teachers, classes, allUsers, searchTerm, churchId]);
 
   return (
-    <div className="space-y-12 pb-20 w-full mx-auto animate-fade-in px-2 lg:px-0">
-      <div className="flex flex-col items-center justify-center gap-8">
-        <div className="text-center space-y-2">
-          <h2 className="text-4xl font-black text-slate-800 tracking-tighter">Painel de Cadastros</h2>
-          <p className="text-slate-400 font-medium">Clique nas categorias para cadastrar, editar ou excluir registros.</p>
+    <div className="space-y-10 animate-fade-in pb-20">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+        <button 
+          onClick={() => handleOpenModal('classes')}
+          className={`p-8 rounded-[2rem] shadow-sm border-2 transition-all flex flex-col items-center gap-4 group ${activeTab === 'classes' ? 'bg-blue-100 border-blue-400 scale-105 shadow-blue-100' : 'bg-white border-transparent hover:border-slate-200'}`}
+        >
+          <div className={`w-16 h-16 rounded-2xl flex items-center justify-center transition-colors ${activeTab === 'classes' ? 'bg-blue-600 text-white' : 'bg-blue-50 text-blue-400'}`}>
+            <Monitor size={32} />
+          </div>
+          <span className="font-black uppercase tracking-widest text-xs text-slate-800">Classes</span>
+          <span className="text-[9px] font-bold text-blue-500 uppercase opacity-0 group-hover:opacity-100 transition-opacity">Novo Cadastro</span>
+        </button>
+
+        <button 
+          onClick={() => handleOpenModal('teachers')}
+          className={`p-8 rounded-[2rem] shadow-sm border-2 transition-all flex flex-col items-center gap-4 group ${activeTab === 'teachers' ? 'bg-emerald-100 border-emerald-400 scale-105 shadow-emerald-100' : 'bg-white border-transparent hover:border-slate-200'}`}
+        >
+          <div className={`w-16 h-16 rounded-2xl flex items-center justify-center transition-colors ${activeTab === 'teachers' ? 'bg-emerald-600 text-white' : 'bg-emerald-50 text-emerald-400'}`}>
+            <GraduationCap size={32} />
+          </div>
+          <span className="font-black uppercase tracking-widest text-xs text-slate-800">Professores</span>
+          <span className="text-[9px] font-bold text-emerald-600 uppercase opacity-0 group-hover:opacity-100 transition-opacity">Novo Cadastro</span>
+        </button>
+
+        <button 
+          onClick={() => handleOpenModal('students')}
+          className={`p-8 rounded-[2rem] shadow-sm border-2 transition-all flex flex-col items-center gap-4 group ${activeTab === 'students' ? 'bg-amber-100 border-amber-400 scale-105 shadow-amber-100' : 'bg-white border-transparent hover:border-slate-200'}`}
+        >
+          <div className={`w-16 h-16 rounded-2xl flex items-center justify-center transition-colors ${activeTab === 'students' ? 'bg-amber-500 text-white' : 'bg-amber-50 text-amber-400'}`}>
+            <Users size={32} />
+          </div>
+          <span className="font-black uppercase tracking-widest text-xs text-slate-800">Alunos</span>
+          <span className="text-[9px] font-bold text-amber-600 uppercase opacity-0 group-hover:opacity-100 transition-opacity">Novo Cadastro</span>
+        </button>
+
+        <button 
+          onClick={() => handleOpenModal('users')}
+          className={`p-8 rounded-[2rem] shadow-sm border-2 transition-all flex flex-col items-center gap-4 group ${activeTab === 'users' ? 'bg-purple-100 border-purple-400 scale-105 shadow-purple-100' : 'bg-white border-transparent hover:border-slate-200'}`}
+        >
+          <div className={`w-16 h-16 rounded-2xl flex items-center justify-center transition-colors ${activeTab === 'users' ? 'bg-purple-600 text-white' : 'bg-purple-50 text-purple-400'}`}>
+            <ShieldCheck size={32} />
+          </div>
+          <span className="font-black uppercase tracking-widest text-xs text-slate-800">Acessos</span>
+          <span className="text-[9px] font-bold text-purple-600 uppercase opacity-0 group-hover:opacity-100 transition-opacity">Novo Cadastro</span>
+        </button>
+      </div>
+
+      <div className="bg-white p-6 rounded-[2.5rem] shadow-sm border border-slate-100 flex flex-col md:flex-row items-center gap-4">
+        <div className="relative flex-1 w-full">
+          <Search className="absolute left-5 top-1/2 -translate-y-1/2 text-slate-300" size={20} />
+          <input 
+            type="text" 
+            placeholder="Pesquisar registro..." 
+            value={searchTerm} 
+            onChange={e => setSearchTerm(e.target.value)}
+            className="w-full pl-14 pr-6 py-4 bg-slate-50 border border-slate-100 rounded-2xl outline-none focus:ring-2 focus:ring-blue-500 font-bold shadow-inner"
+          />
         </div>
         
-        <div className="flex flex-wrap items-center justify-center gap-6">
-          <TabButton id="classes" label="Classes" icon={Monitor} color="blue" />
-          <TabButton id="teachers" label="Professores" icon={GraduationCap} color="green" />
-          <TabButton id="students" label="Alunos" icon={Users} color="yellow" />
-          <div className="w-px h-12 bg-slate-200 mx-2 hidden lg:block"></div>
-          <TabButton id="users" label="Usuários" icon={ShieldCheck} color="slate" />
+        <div className="flex items-center gap-2 w-full md:w-auto">
+          <button onClick={downloadTemplate} title="Download Modelo" className="flex-1 md:flex-none flex items-center justify-center gap-2 px-6 py-4 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-2xl font-black uppercase text-[10px] tracking-widest transition-all">
+            <FileDown size={18} /> Modelo
+          </button>
+          <button onClick={() => fileInputRef.current?.click()} disabled={isImporting} className="flex-1 md:flex-none flex items-center justify-center gap-2 px-6 py-4 bg-blue-50 hover:bg-blue-100 text-blue-600 rounded-2xl font-black uppercase text-[10px] tracking-widest transition-all border border-blue-200">
+            {isImporting ? <Loader2 className="animate-spin" size={18} /> : <FileUp size={18} />}
+            {isImporting ? 'Lendo...' : 'Importar'}
+          </button>
+          <input type="file" ref={fileInputRef} className="hidden" accept=".csv" onChange={handleFileUpload} />
+          <button onClick={() => handleOpenModal(activeTab)} className="flex-1 md:flex-none flex items-center justify-center gap-2 px-8 py-4 bg-slate-900 hover:bg-black text-white rounded-2xl font-black uppercase text-[10px] tracking-widest transition-all shadow-xl active:scale-95">
+            <PlusCircle size={18} /> Novo Cadastro
+          </button>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        <div className="lg:col-span-4 space-y-6">
-          <div className="bg-white p-8 rounded-[3rem] shadow-sm border border-slate-100 space-y-8">
-            <div className="relative">
-              <Search className="absolute left-5 top-1/2 -translate-y-1/2 text-slate-400" size={20} />
-              <input 
-                type="text" 
-                placeholder={`Buscar no cadastro atual...`} 
-                value={searchTerm} 
-                onChange={e => setSearchTerm(e.target.value)} 
-                className="w-full pl-14 pr-4 py-5 bg-slate-50 border border-slate-100 rounded-2xl outline-none focus:ring-2 focus:ring-blue-500 text-sm font-medium shadow-inner" 
-              />
-            </div>
-
-            {activeTab !== 'users' && (
-              <div className="flex gap-2">
-                <button onClick={handleDownloadTemplate} className="flex-1 py-4 bg-white border border-slate-200 text-slate-600 rounded-2xl hover:bg-slate-50 transition-all shadow-sm flex items-center justify-center gap-2">
-                  <FileDown size={20} /> <span className="text-[10px] font-black uppercase">Modelo</span>
-                </button>
-                <button onClick={() => fileInputRef.current?.click()} className="flex-1 py-4 bg-white border border-slate-200 text-slate-600 rounded-2xl hover:bg-slate-50 transition-all shadow-sm flex items-center justify-center gap-2">
-                  <FileUp size={20} /> <span className="text-[10px] font-black uppercase">Importar</span>
-                </button>
-                <input type="file" ref={fileInputRef} onChange={handleImportCSV} accept=".csv" className="hidden" />
-              </div>
-            )}
-
-            <button 
-              onClick={() => handleOpenModal(activeTab)}
-              className="w-full bg-slate-900 text-white py-5 rounded-[2rem] font-black uppercase text-xs tracking-widest shadow-xl flex items-center justify-center gap-3 active:scale-95 transition-all"
-            >
-              <Plus size={20} /> Novo Cadastro
-            </button>
-          </div>
-        </div>
-
-        <div className="lg:col-span-8">
-          <div className="bg-white rounded-[3rem] shadow-sm border border-slate-50 overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left">
-                <thead className="bg-slate-50/80 text-slate-400 uppercase text-[10px] font-black tracking-widest border-b border-slate-100">
-                  <tr>
-                    <th className="px-10 py-6">Nome / Identificação</th>
-                    <th className="px-10 py-6">Vínculo / Cargo</th>
-                    <th className="px-10 py-6 text-right">Ações</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-50">
-                  {filteredItems.length === 0 ? (
-                    <tr><td colSpan={3} className="px-6 py-24 text-center text-slate-300 uppercase text-[10px] font-black tracking-widest">Nenhum registro encontrado</td></tr>
-                  ) : (
-                    filteredItems.map((item: any) => (
-                      <tr key={item.id} className="group hover:bg-slate-50/80 transition-all">
-                        <td className="px-10 py-8">
-                          <div className="flex items-center gap-5">
-                            <div className={`w-14 h-14 rounded-[1.2rem] flex items-center justify-center font-black text-lg transition-all ${
-                               activeTab === 'classes' ? 'bg-sky-100 text-sky-600' : 
-                               activeTab === 'teachers' ? 'bg-emerald-100 text-emerald-600' : 
-                               activeTab === 'students' ? 'bg-amber-100 text-amber-600' : 'bg-slate-100 text-slate-400'
-                            }`}>
-                              {item.name.charAt(0).toUpperCase()}
-                            </div>
-                            <div>
-                              <span className="font-black text-slate-800 uppercase text-sm tracking-tight block">{item.name}</span>
-                              <span className="text-[10px] text-slate-400 font-bold uppercase">{item.email || item.phone || item.id}</span>
-                            </div>
-                          </div>
-                        </td>
-                        <td className="px-10 py-8">
-                          <span className="text-xs font-bold text-slate-500 bg-slate-50 px-4 py-2 rounded-xl border border-slate-100">
-                            {activeTab === 'students' ? (classes.find(c => c.id === item.classId)?.name || 'Sem Classe') : 
-                             activeTab === 'teachers' ? (classes.find(c => c.mainTeacherId === item.id)?.name || 'Prof. Auxiliar') : 
-                             activeTab === 'classes' ? (item.ageRange || 'Geral') : (item.role || 'Usuário')}
-                          </span>
-                        </td>
-                        <td className="px-10 py-8 text-right">
-                          <div className="flex justify-end gap-3">
-                            <button onClick={() => handleOpenModal(activeTab, item)} className="text-blue-500 hover:bg-blue-50 p-3 rounded-2xl transition-all border border-transparent hover:border-blue-100">
-                              <Edit2 size={20}/>
-                            </button>
-                            <button onClick={() => handleDelete(item.id)} className="text-rose-500 hover:bg-rose-50 p-3 rounded-2xl transition-all border border-transparent hover:border-rose-100">
-                              <Trash2 size={20}/>
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
+      <div className="bg-white rounded-[2.5rem] shadow-sm border border-slate-100 overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left">
+            <thead className="bg-slate-50 text-slate-400 text-[10px] font-black uppercase tracking-widest border-b border-slate-100">
+              <tr>
+                <th className="px-8 py-6">Identificação</th>
+                <th className="px-8 py-6">Vínculo / Info</th>
+                <th className="px-8 py-6 text-right">Ações</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-50">
+              {filteredData.map(item => (
+                <tr key={item.id} className="hover:bg-slate-50 transition-colors group">
+                  <td className="px-8 py-6">
+                    <div className="flex items-center gap-4">
+                      <div className="w-12 h-12 bg-slate-100 text-slate-400 rounded-2xl flex items-center justify-center font-black text-sm uppercase group-hover:bg-slate-800 group-hover:text-white transition-all">
+                        {item.name?.charAt(0)}
+                      </div>
+                      <div>
+                        <p className="font-black text-slate-800 text-xs uppercase tracking-tight">{item.name}</p>
+                        <p className="text-[10px] font-bold text-slate-400 uppercase">{item.email || item.phone || 'ID: ' + item.id.substr(-6)}</p>
+                      </div>
+                    </div>
+                  </td>
+                  <td className="px-8 py-6">
+                    <span className="text-[9px] font-black uppercase px-3 py-1.5 bg-slate-100 text-slate-500 rounded-lg">
+                      {activeTab === 'students' ? (classes.find(c => c.id === item.classId)?.name || 'Sem Classe') : 
+                       activeTab === 'teachers' ? 'Professor' : 
+                       activeTab === 'classes' ? (item.ageRange || 'Geral') : (item.role || 'Acesso')}
+                    </span>
+                  </td>
+                  <td className="px-8 py-6 text-right">
+                    <div className="flex justify-end gap-2">
+                      <button onClick={() => handleOpenModal(activeTab, item)} className="p-2.5 text-blue-500 hover:bg-blue-50 rounded-xl transition-all border border-transparent hover:border-blue-100"><Edit2 size={18}/></button>
+                      <button onClick={() => handleDelete(item.id)} className="p-2.5 text-rose-500 hover:bg-rose-50 rounded-xl transition-all border border-transparent hover:border-rose-100"><Trash2 size={18}/></button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+              {filteredData.length === 0 && (
+                <tr><td colSpan={3} className="px-8 py-32 text-center text-slate-300 opacity-30"><p className="font-black uppercase tracking-widest text-xs">Nenhum registro encontrado</p></td></tr>
+              )}
+            </tbody>
+          </table>
         </div>
       </div>
 
       {showModal && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-[2.5rem] shadow-2xl max-w-md w-full p-10 border border-slate-100 animate-fade-in relative">
-            <div className="flex justify-between items-center mb-10">
-               <h3 className="text-2xl font-black text-slate-800 tracking-tighter">{formData.id ? 'Editar Registro' : 'Novo Registro'}</h3>
-               <button onClick={() => setShowModal(false)} className="text-slate-400 hover:text-slate-600 p-1"><X size={28} /></button>
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 z-[100] animate-fade-in">
+          <div className="bg-white rounded-[2.5rem] shadow-2xl max-w-md w-full p-10 border border-slate-100 relative">
+            <div className="flex justify-between items-center mb-8">
+              <div><h3 className="text-xl font-black text-slate-800 uppercase tracking-tight">{formData.id ? 'Editar' : 'Novo'} Registro</h3><p className="text-[10px] font-black text-blue-600 uppercase tracking-widest mt-1">Sessão: {activeTab}</p></div>
+              <button onClick={() => setShowModal(false)} className="text-slate-400 hover:text-slate-600 transition-colors"><X size={24}/></button>
             </div>
-            <div className="space-y-6">
-              <div className="space-y-2">
-                <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Nome Completo</label>
-                <input 
-                  autoFocus 
-                  className="w-full border border-slate-200 rounded-2xl p-5 text-sm font-bold text-slate-800 outline-none focus:ring-2 focus:ring-blue-500 shadow-inner" 
-                  value={formData.name || ''} 
-                  onChange={e => setFormData({...formData, name: e.target.value})} 
-                  placeholder="Nome do registro..."
-                />
-              </div>
-
+            <div className="space-y-5">
+              <div className="space-y-1.5"><label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Nome Completo</label><input type="text" value={formData.name || ''} onChange={e => setFormData({...formData, name: e.target.value})} placeholder="Digite aqui..." className="w-full bg-slate-50 border border-slate-200 rounded-2xl p-4 text-sm font-bold outline-none focus:ring-2 focus:ring-blue-500 shadow-inner"/></div>
+              {activeTab === 'classes' && (
+                <>
+                  <div className="space-y-1.5"><label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Faixa Etária</label><input type="text" value={formData.ageRange || ''} onChange={e => setFormData({...formData, ageRange: e.target.value})} placeholder="Ex: 5 a 10 anos" className="w-full bg-slate-50 border border-slate-200 rounded-2xl p-4 text-sm font-bold outline-none shadow-inner" /></div>
+                  <div className="space-y-1.5"><label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Sala</label><input type="text" value={formData.room || ''} onChange={e => setFormData({...formData, room: e.target.value})} placeholder="Sala ou Local" className="w-full bg-slate-50 border border-slate-200 rounded-2xl p-4 text-sm font-bold outline-none shadow-inner" /></div>
+                </>
+              )}
+              {(activeTab === 'teachers' || activeTab === 'students') && (
+                <div className="space-y-1.5"><label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">WhatsApp</label><input type="text" value={formData.phone || ''} onChange={e => setFormData({...formData, phone: e.target.value})} placeholder="(00) 00000-0000" className="w-full bg-slate-50 border border-slate-200 rounded-2xl p-4 text-sm font-bold outline-none shadow-inner" /></div>
+              )}
+              {activeTab === 'students' && (
+                <div className="space-y-1.5"><label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Classe</label><select value={formData.classId || ''} onChange={e => setFormData({...formData, classId: e.target.value})} className="w-full bg-slate-50 border border-slate-200 rounded-2xl p-4 text-sm font-bold outline-none shadow-inner">{classes.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
+              )}
               {activeTab === 'users' && (
                 <>
-                  <div className="space-y-2">
-                    <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">E-mail (Login)</label>
-                    <div className="relative">
-                      <Mail className="absolute left-5 top-1/2 -translate-y-1/2 text-slate-300" size={18}/>
-                      <input className="w-full border border-slate-200 rounded-2xl p-5 pl-12 text-sm font-bold text-slate-800 outline-none shadow-inner" placeholder="exemplo@igreja.com" value={formData.email || ''} onChange={e => setFormData({...formData, email: e.target.value})} />
-                    </div>
-                  </div>
-                  <div className="space-y-2">
-                    <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Senha Provisória</label>
-                    <div className="relative">
-                      <Lock className="absolute left-5 top-1/2 -translate-y-1/2 text-slate-300" size={18}/>
-                      <input className="w-full border border-slate-200 rounded-2xl p-5 pl-12 text-sm font-bold text-slate-800 outline-none shadow-inner" placeholder="Mudar se necessário..." value={formData.password || ''} onChange={e => setFormData({...formData, password: e.target.value})} />
-                    </div>
-                  </div>
-                  <div className="space-y-2">
-                    <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Tipo de Acesso</label>
-                    <select className="w-full border border-slate-200 rounded-2xl p-5 text-sm font-bold text-slate-800 outline-none shadow-inner" value={formData.role || 'user'} onChange={e => setFormData({...formData, role: e.target.value})}>
-                      <option value="user">Professor / Usuário</option>
-                      <option value="church_admin">Secretário / Admin Local</option>
-                      <option value="master_admin">Supervisor Regional</option>
-                    </select>
-                  </div>
+                  <div className="space-y-1.5"><label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">E-mail (Login)</label><input type="email" value={formData.email || ''} onChange={e => setFormData({...formData, email: e.target.value})} className="w-full bg-slate-50 border border-slate-200 rounded-2xl p-4 text-sm font-bold outline-none shadow-inner" /></div>
+                  <div className="space-y-1.5"><label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Senha</label><input type="text" value={formData.password || ''} onChange={e => setFormData({...formData, password: e.target.value})} className="w-full bg-slate-50 border border-slate-200 rounded-2xl p-4 text-sm font-bold outline-none shadow-inner" /></div>
                 </>
               )}
-              
-              {activeTab === 'classes' && (
-                <div className="space-y-2">
-                  <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Faixa Etária</label>
-                  <input className="w-full border border-slate-200 rounded-2xl p-5 text-sm font-bold shadow-inner" placeholder="Ex: 7 a 9 anos" value={formData.ageRange || ''} onChange={e => setFormData({...formData, ageRange: e.target.value})} />
-                </div>
-              )}
-
-              {(activeTab === 'students' || activeTab === 'teachers') && (
-                <div className="space-y-2">
-                  <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Vincular Classe</label>
-                  <select className="w-full border border-slate-200 rounded-2xl p-5 text-sm font-bold shadow-inner" value={formData.classId || ''} onChange={e => setFormData({...formData, classId: e.target.value})}>
-                    <option value="">Selecione...</option>
-                    {classes.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                  </select>
-                </div>
-              )}
-              
-              {activeTab === 'students' && (
-                <>
-                  <div className="space-y-2">
-                    <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Data Nascimento</label>
-                    <input type="date" className="w-full border border-slate-200 rounded-2xl p-5 text-sm font-bold shadow-inner" value={formData.birthDate || ''} onChange={e => setFormData({...formData, birthDate: e.target.value})} />
-                  </div>
-                  <div className="flex items-center gap-3 pt-2">
-                    <input type="checkbox" id="active-check" checked={formData.active !== false} onChange={e => setFormData({...formData, active: e.target.checked})} className="w-6 h-6 rounded-lg border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer" />
-                    <label htmlFor="active-check" className="text-xs font-black text-slate-700 uppercase cursor-pointer">Aluno Ativo</label>
-                  </div>
-                </>
-              )}
-              
-              {(activeTab === 'teachers' || activeTab === 'students') && (
-                <div className="space-y-2">
-                  <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">WhatsApp</label>
-                  <input className="w-full border border-slate-200 rounded-2xl p-5 text-sm font-bold shadow-inner" placeholder="(00) 00000-0000" value={formData.phone || ''} onChange={e => setFormData({...formData, phone: e.target.value})} />
-                </div>
-              )}
-
-              <div className="flex gap-4 pt-8">
-                <button onClick={() => setShowModal(false)} className="flex-1 py-5 border border-slate-200 rounded-2xl font-black uppercase text-xs text-slate-500 hover:bg-slate-50 transition-all">Cancelar</button>
-                <button onClick={handleSave} className="flex-1 py-5 bg-slate-900 text-white rounded-2xl font-black uppercase text-xs shadow-xl active:scale-95 transition-all">Confirmar</button>
-              </div>
+              <button onClick={handleSave} className="w-full bg-slate-900 text-white py-5 rounded-2xl font-black uppercase text-xs tracking-widest shadow-xl mt-4 active:scale-95 transition-all flex items-center justify-center gap-2"><CheckCircle2 size={18} /> Salvar Registro</button>
             </div>
           </div>
         </div>
       )}
-
-      <div className="text-center pt-8 opacity-40">
-        <p className="text-[10px] font-bold text-slate-400 uppercase tracking-[0.1em] leading-relaxed">Créditos: Carlos Alves de Araujo | EBD ADBrasil</p>
-      </div>
+      <div className="text-center py-8 opacity-40"><p className="text-[9px] font-bold text-slate-400 uppercase tracking-[0.1em]">EBD GESTOR PRO - CADASTROS</p></div>
     </div>
   );
 };

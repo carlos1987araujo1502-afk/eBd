@@ -2,15 +2,13 @@
 import { createClient } from '@supabase/supabase-js';
 
 /**
- * Função robusta para extrair a URL do Supabase a partir do JWT (Anon Key).
- * JWTs do Supabase contêm um campo 'ref' que é o ID do projeto.
+ * Função para extrair a URL do Supabase a partir do JWT (Anon Key).
  */
 function getUrlFromKey(key: string): string | null {
   try {
     const parts = key.split('.');
     if (parts.length !== 3) return null;
     
-    // Adiciona padding se necessário para atob
     let base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
     while (base64.length % 4) {
       base64 += '=';
@@ -27,34 +25,34 @@ function getUrlFromKey(key: string): string | null {
   }
 }
 
-// Obtém as chaves das variáveis de ambiente
-let supabaseUrl = String(process.env.SUPABASE_URL || '').trim();
-const supabaseAnonKey = String(process.env.SUPABASE_ANON_KEY || '').trim();
+// Chave Anon fornecida pelo usuário
+const DEFAULT_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhibGdpd2hwcnZtY2JtZHR3ZHJ0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzAwNDI2NjMsImV4cCI6MjA4NTYxODY2M30.0h1z7cRa7NcQvWngwWkFk5r2pGLkCxJrs8qCnke46wQ';
 
-// Tenta derivar a URL se ela estiver ausente mas a chave existir
-if (!supabaseUrl.startsWith('http') && supabaseAnonKey.length > 50) {
+let supabaseUrl = String(process.env.SUPABASE_URL || '').trim();
+let supabaseAnonKey = String(process.env.SUPABASE_ANON_KEY || '').trim();
+
+if (!supabaseAnonKey || supabaseAnonKey === 'undefined') {
+  supabaseAnonKey = DEFAULT_ANON_KEY;
+}
+
+if (!supabaseUrl || !supabaseUrl.startsWith('http')) {
   const derivedUrl = getUrlFromKey(supabaseAnonKey);
   if (derivedUrl) {
     supabaseUrl = derivedUrl;
   }
 }
 
-// Validação final
 const isConfigured = supabaseUrl.startsWith('http') && supabaseAnonKey.length > 20;
 
 export const supabase = isConfigured 
   ? createClient(supabaseUrl, supabaseAnonKey)
   : {
       from: () => ({
-        select: () => Promise.resolve({ data: [], error: null }),
+        select: () => ({ order: () => Promise.resolve({ data: [], error: null }), eq: () => Promise.resolve({ data: [], error: null }) }),
         insert: () => Promise.resolve({ error: { message: "Supabase não configurado." } }),
         upsert: () => Promise.resolve({ error: { message: "Supabase não configurado." } }),
         update: () => Promise.resolve({ error: { message: "Supabase não configurado." } }),
         delete: () => Promise.resolve({ error: { message: "Supabase não configurado." } }),
-        eq: function() { return this; },
-        order: function() { return this; },
-        is: function() { return this; },
-        single: () => Promise.resolve({ data: null, error: null }),
       }),
       auth: {
         getSession: () => Promise.resolve({ data: { session: null }, error: null }),

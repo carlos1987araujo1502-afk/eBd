@@ -1,5 +1,7 @@
 {
   "name": "EBD Gestor PRO - SaaS Edition",
-  "description": "Sistema profissional de gestão para Escola Bíblica Dominical com suporte a múltiplas igrejas, planos de assinatura e inteligência artificial.",
-  "requestFramePermissions": []
+  "description": "Sistema profissional de gestão para Escola Bíblica Dominical com suporte a múltiplas igrejas, planos de assinatura e inteligência artificial generativa.",
+  "requestFramePermissions": [
+    "camera"
+  ]
 }

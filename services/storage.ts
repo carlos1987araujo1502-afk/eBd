@@ -190,14 +190,17 @@ export const StorageService = {
   },
   addClass: async (cls: ClassRoom) => {
     if (!checkConfig()) return;
-    const { error } = await supabase.from('classes').upsert({
+    // Omitimos campos nulos para evitar erro se a coluna não existir no banco
+    const payload: any = {
       id: cls.id,
       church_id: cls.churchId,
       name: cls.name,
       age_range: cls.ageRange,
-      main_teacher_id: cls.mainTeacherId,
-      room: cls.room
-    });
+      main_teacher_id: cls.mainTeacherId
+    };
+    if (cls.room) payload.room = cls.room;
+
+    const { error } = await supabase.from('classes').upsert(payload);
     if (error) throw error;
   },
   deleteClass: async (id: string) => {

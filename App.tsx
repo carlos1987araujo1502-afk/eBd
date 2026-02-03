@@ -14,7 +14,7 @@ import Login from './components/Login';
 import Subscription from './components/Subscription';
 import { StorageService } from './services/storage';
 import { SUPABASE_CONFIGURED } from './services/supabase';
-import { Menu, ShieldAlert, Zap, X, Sparkles, ArrowRight, PlayCircle, AlertTriangle } from 'lucide-react';
+import { Menu, ShieldAlert, Zap, X, Sparkles, ArrowRight, PlayCircle, AlertTriangle, Building2, Plus, Loader2 } from 'lucide-react';
 import { Student, ClassRoom, AttendanceRecord, AppUser, Church, Teacher, ChurchSettings } from './types';
 
 function App() {
@@ -24,6 +24,8 @@ function App() {
   const [currentChurch, setCurrentChurch] = useState<Church | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [showWelcome, setShowWelcome] = useState(false);
+  const [quickChurchName, setQuickChurchName] = useState('');
+  const [isCreatingChurch, setIsCreatingChurch] = useState(false);
   
   const [students, setStudents] = useState<Student[]>([]);
   const [teachers, setTeachers] = useState<Teacher[]>([]);
@@ -45,10 +47,16 @@ function App() {
       
       if (sessionUser) {
         const churches = await StorageService.getChurches();
-        const churchId = sessionUser.role === 'master_admin' 
+        
+        let churchId = sessionUser.role === 'master_admin' 
           ? (localStorage.getItem('active_church_context') || churches[0]?.id)
           : sessionUser.churchId;
         
+        if (!churchId && churches.length > 0) {
+          churchId = churches[0].id;
+          localStorage.setItem('active_church_context', churchId);
+        }
+
         const church = churches.find(c => c.id === churchId);
         setCurrentChurch(church || null);
 
@@ -73,6 +81,9 @@ function App() {
           if (!hasSeenWelcome) {
             setShowWelcome(true);
           }
+        } else {
+          const usersData = await StorageService.getAllUsers();
+          setAllUsers(usersData);
         }
       }
     } catch (e) {
@@ -86,6 +97,43 @@ function App() {
     refreshData();
   }, []);
 
+  const handleQuickCreateChurch = async () => {
+    if (!quickChurchName.trim() || !user) return;
+    setIsCreatingChurch(true);
+    try {
+      const churchId = 'church_' + Math.random().toString(36).substr(2, 9);
+      const newChurch: Church = {
+        id: churchId,
+        name: quickChurchName.trim(),
+        city: '', state: '',
+        createdAt: new Date().toISOString(),
+        subscriptionStatus: 'trial',
+        isActive: true
+      };
+      await StorageService.saveChurch(newChurch);
+      await StorageService.saveSettings({
+        churchId, churchName: newChurch.name, address: '', absenceThreshold: 4,
+        leadership: { pastorPresidente: '', dirigentes: '', superintendentes: '', secretarios: '', tesoureiro: '' }
+      });
+      
+      // Atualizar o usuário logado para pertencer a esta igreja se ele não tiver uma
+      if (!user.churchId) {
+        const updatedUser = { ...user, churchId };
+        await StorageService.saveUser(updatedUser);
+        StorageService.setCurrentUser(updatedUser);
+        setUser(updatedUser);
+      }
+
+      localStorage.setItem('active_church_context', churchId);
+      setQuickChurchName('');
+      await refreshData();
+    } catch (e) {
+      alert("Erro ao criar igreja.");
+    } finally {
+      setIsCreatingChurch(false);
+    }
+  };
+
   const handleLogin = (authenticatedUser: AppUser) => {
     setUser(authenticatedUser);
     refreshData();
@@ -96,6 +144,7 @@ function App() {
     setUser(null);
     setCurrentChurch(null);
     setShowWelcome(false);
+    setCurrentTab('dashboard');
   };
 
   const closeWelcome = () => {
@@ -107,6 +156,7 @@ function App() {
 
   const handleSwitchChurch = (id: string) => {
     localStorage.setItem('active_church_context', id);
+    setCurrentTab('dashboard');
     refreshData();
   };
 
@@ -122,12 +172,11 @@ function App() {
     return (
       <div className="h-screen bg-slate-50 flex flex-col items-center justify-center font-black text-slate-400 gap-4">
         <div className="w-12 h-12 border-4 border-slate-200 border-t-blue-600 rounded-full animate-spin"></div>
-        <p className="uppercase tracking-[0.2em] text-[10px]">Carregando dados...</p>
+        <p className="uppercase tracking-[0.2em] text-[10px]">Sincronizando com Supabase...</p>
       </div>
     );
   }
 
-  // Fallback se o Supabase não estiver configurado
   if (!SUPABASE_CONFIGURED) {
     return (
       <div className="h-screen bg-slate-100 flex flex-col items-center justify-center p-8 text-center">
@@ -136,12 +185,8 @@ function App() {
              <AlertTriangle size={48} />
            </div>
            <h2 className="text-2xl font-black text-slate-800 uppercase tracking-tighter">Configuração Necessária</h2>
-           <p className="text-slate-500 font-medium">As chaves do Supabase (URL e Anon Key) não foram detectadas no ambiente.</p>
-           <div className="bg-slate-50 p-4 rounded-2xl text-left text-xs font-mono text-slate-400 border border-slate-200">
-             process.env.SUPABASE_URL<br/>
-             process.env.SUPABASE_ANON_KEY
-           </div>
-           <p className="text-[10px] font-bold text-slate-400 uppercase">Por favor, configure as variáveis de ambiente para prosseguir.</p>
+           <p className="text-slate-500 font-medium">As chaves do Supabase não foram detectadas.</p>
+           <p className="text-[10px] font-bold text-slate-400 uppercase">Verifique o arquivo .env ou a configuração da plataforma.</p>
         </div>
       </div>
     );
@@ -154,7 +199,44 @@ function App() {
   const trial = getTrialStatus();
 
   const renderContent = () => {
-    if (!currentChurch) return <div className="p-20 text-center font-black text-slate-300">Igreja não encontrada.</div>;
+    if (currentTab === 'master') {
+      return <MasterAdmin onSwitchChurch={handleSwitchChurch} currentChurchId={currentChurch?.id} userEmail={user.email} />;
+    }
+
+    if (!currentChurch) {
+      return (
+        <div className="py-20 flex flex-col items-center justify-center text-center space-y-8 animate-fade-in max-w-md mx-auto">
+           <div className="w-24 h-24 bg-blue-50 text-blue-600 rounded-[2.5rem] flex items-center justify-center shadow-inner">
+             <Building2 size={48} />
+           </div>
+           <div className="space-y-2">
+             <h3 className="text-2xl font-black text-slate-800 uppercase tracking-tight leading-none">Crie sua Primeira Igreja</h3>
+             <p className="text-slate-500 font-medium">Digite o nome da sua congregação para começar agora mesmo.</p>
+           </div>
+           <div className="w-full space-y-4">
+              <input 
+                type="text" 
+                value={quickChurchName}
+                onChange={e => setQuickChurchName(e.target.value)}
+                placeholder="Ex: Assembleia de Deus - Centro"
+                className="w-full bg-white border border-slate-200 rounded-2xl p-5 text-sm font-bold outline-none focus:ring-2 focus:ring-blue-600 shadow-sm"
+              />
+              <button 
+                onClick={handleQuickCreateChurch}
+                disabled={!quickChurchName.trim() || isCreatingChurch}
+                className="w-full bg-slate-900 hover:bg-black text-white py-5 rounded-2xl font-black uppercase text-xs tracking-widest flex items-center justify-center gap-3 shadow-xl active:scale-95 transition-all disabled:opacity-50"
+              >
+                {isCreatingChurch ? <Loader2 className="animate-spin" /> : <><Plus size={20} /> Iniciar Gestão</>}
+              </button>
+              {user.role === 'master_admin' && (
+                <button onClick={() => setCurrentTab('master')} className="text-[10px] font-black uppercase text-slate-400 tracking-widest hover:text-slate-600 transition-colors">
+                  Acessar Painel Global de Gestão
+                </button>
+              )}
+           </div>
+        </div>
+      );
+    }
 
     switch (currentTab) {
       case 'dashboard':
@@ -175,8 +257,6 @@ function App() {
         return <Subscription churchId={currentChurch.id} subscriptionStatus={currentChurch.subscriptionStatus} onUpdate={refreshData} />;
       case 'settings':
         return <Settings churchId={currentChurch.id} onUpdate={refreshData} user={user} settings={settings} />;
-      case 'master':
-        return <MasterAdmin onSwitchChurch={handleSwitchChurch} currentChurchId={currentChurch.id} userEmail={user.email} />;
       default:
         return <Dashboard students={students} attendance={attendance} classes={classes} role={user.role} userName={user.name} />;
     }
@@ -212,9 +292,13 @@ function App() {
               <div className={`bg-blue-50 text-blue-600 px-3 py-1.5 rounded-full border border-blue-200 text-[10px] font-black uppercase flex items-center gap-1 ${trial.daysLeft <= 3 ? 'animate-pulse bg-red-50 text-red-600 border-red-200' : ''}`}>
                 <ShieldAlert size={14} /> {trial.daysLeft} Dias de Trial
               </div>
-            ) : (
+            ) : currentChurch ? (
               <div className="bg-emerald-50 text-emerald-600 px-3 py-1.5 rounded-full border border-emerald-200 text-[10px] font-black uppercase flex items-center gap-1">
                 <Zap size={14} /> Versão PLUS
+              </div>
+            ) : (
+              <div className="bg-slate-100 text-slate-400 px-3 py-1.5 rounded-full border border-slate-200 text-[10px] font-black uppercase flex items-center gap-1">
+                Sem Igreja Ativa
               </div>
             )}
             <div className="flex items-center gap-3 pl-4 border-l border-slate-100">
